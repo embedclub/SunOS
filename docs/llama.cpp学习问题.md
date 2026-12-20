@@ -40,7 +40,43 @@ static ggml_backend_registry & get_reg() {
 ```
 
 # 问题六：怎么确认llama-cli没有显性指定threads数量时，llama.cpp里面会设置多少个threads？
-
+两个情况：
+1️⃣参数传入 -t 4
+代码会走common_params_parse_ex函数，触发如下的函数
+```c
+    add_opt(common_arg(
+        {"-t", "--threads"}, "N",
+        string_format("number of CPU threads to use during generation (default: %d)", params.cpuparams.n_threads),
+        [](common_params & params, int value) {
+            params.cpuparams.n_threads = value;
+            if (params.cpuparams.n_threads <= 0) {
+                params.cpuparams.n_threads = std::thread::hardware_concurrency();
+            }
+        }
+    ).set_env("LLAMA_ARG_THREADS"));
+```
+2️⃣没有主动设置参数，会走postprocess_cpu_params函数处理,里面会调用函数cpu_get_num_math
+```c
+int32_t cpu_get_num_math() {
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+    int n_cpu = sysconf(_SC_NPROCESSORS_ONLN);
+    if (n_cpu < 1) {
+        return cpu_get_num_physical_cores();
+    }
+    if (is_hybrid_cpu()) {
+        cpu_set_t affinity;
+        if (!pthread_getaffinity_np(pthread_self(), sizeof(affinity), &affinity)) {
+            int result = cpu_count_math_cpus(n_cpu);
+            pthread_setaffinity_np(pthread_self(), sizeof(affinity), &affinity);
+            if (result > 0) {
+                return result;
+            }
+        }
+    }
+#endif
+    return cpu_get_num_physical_cores();
+}
+```
 
 
 
